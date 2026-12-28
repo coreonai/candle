@@ -561,3 +561,38 @@ test_device!(
     binary_grad_gpu,
     binary_grad_metal
 );
+
+fn frozen_matmul_grad(device: &Device) -> Result<()> {
+    let frozen = Tensor::new(&[[1f32, 2.], [3., 4.]], device)?;
+    let x = Var::new(&[[1f32, 2.], [3., 4.]], device)?;
+    let x = x.as_tensor();
+    // Use an intermediate so backward must propagate through a non-leaf operand.
+    let scaled = (x * 2.)?;
+    let grads = scaled.matmul(&frozen)?.sum_all()?.backward()?;
+    assert!(grads.get(&frozen).is_none());
+    assert_eq!(
+        grads
+            .get(x)
+            .context("missing lhs gradient")?
+            .to_vec2::<f32>()?,
+        [[6., 14.], [6., 14.]]
+    );
+
+    let grads = frozen.matmul(&scaled)?.sum_all()?.backward()?;
+    assert!(grads.get(&frozen).is_none());
+    assert_eq!(
+        grads
+            .get(x)
+            .context("missing rhs gradient")?
+            .to_vec2::<f32>()?,
+        [[8., 8.], [12., 12.]]
+    );
+    Ok(())
+}
+
+test_device!(
+    frozen_matmul_grad,
+    frozen_matmul_grad_cpu,
+    frozen_matmul_grad_gpu,
+    frozen_matmul_grad_metal
+);
